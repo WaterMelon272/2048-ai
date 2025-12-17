@@ -14,7 +14,7 @@ export default function Home() {
   const [score, setScore] = useState(0);
   const [isAI, setIsAI] = useState(false);
   
-  // Dùng Ref để giữ trạng thái board mới nhất cho AI loop mà không cần dependency
+  // Ref để giữ trạng thái board mới nhất cho vòng lặp AI
   const boardRef = useRef(board);
   useEffect(() => { boardRef.current = board; }, [board]);
 
@@ -35,7 +35,6 @@ export default function Home() {
     setIsAI(false);
   }, [addRandom]);
 
-  // Init game lúc đầu
   useEffect(() => { initGame(); }, [initGame]);
 
   const handleMove = useCallback((dir: 0 | 1 | 2 | 3) => {
@@ -50,14 +49,13 @@ export default function Home() {
     });
   }, [addRandom]);
 
-  // --- LOGIC NGƯỜI CHƠI (MANUAL) ---
+  // --- LOGIC NGƯỜI CHƠI ---
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      // Nếu AI đang bật thì người chơi không can thiệp được (trừ phím tắt tắt AI)
       if (isAI) return;
 
       if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
-        e.preventDefault(); // Chặn cuộn trang
+        e.preventDefault();
       }
 
       switch (e.key) {
@@ -71,17 +69,17 @@ export default function Home() {
 
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [isAI, handleMove, initGame]); // Dependency quan trọng: isAI thay đổi -> update lại listener
+  }, [isAI, handleMove, initGame]);
 
-  // --- LOGIC AI (LOOP) ---
+  // --- LOGIC AI (ĐÃ FIX LỖI STOP) ---
   useEffect(() => {
     if (!isAI) return;
 
     let timer: NodeJS.Timeout;
+    let shouldContinue = true; // <--- CỜ HIỆU QUAN TRỌNG
 
     const runAITurn = async () => {
       try {
-        // Lấy board từ ref để đảm bảo luôn là board mới nhất
         const currentBoard = boardRef.current;
 
         const res = await fetch("/api/ai-move", {
@@ -90,14 +88,21 @@ export default function Home() {
           body: JSON.stringify({ board: currentBoard }),
         });
         
+        // Kiểm tra cờ ngay lập tức: Nếu đã bấm Stop thì hủy bỏ luôn
+        if (!shouldContinue) return;
+
+        if (!res.ok) throw new Error("API Error");
+
         const data = await res.json();
         
+        // Kiểm tra cờ lần 2 trước khi update state
+        if (!shouldContinue) return;
+
         if (data.move !== null && data.move !== undefined) {
           handleMove(data.move);
-          // Gọi đệ quy nước tiếp theo sau 100ms (tạo độ trễ tự nhiên)
+          // Gọi đệ quy sau 100ms
           timer = setTimeout(runAITurn, 100);
         } else {
-          // AI bó tay hoặc Game Over
           setIsAI(false);
         }
       } catch (err) {
@@ -106,17 +111,19 @@ export default function Home() {
       }
     };
 
-    // Bắt đầu chạy
     runAITurn();
 
-    return () => clearTimeout(timer);
-  }, [isAI, handleMove]); // Chỉ chạy lại khi bật/tắt AI
+    // Cleanup function: Chạy ngay khi bấm Stop (isAI đổi sang false)
+    return () => {
+      shouldContinue = false; // Bật cờ dừng ngay lập tức
+      clearTimeout(timer);
+    };
+  }, [isAI, handleMove]);
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-[#faf8ef] font-sans">
       <div className="w-[420px] p-4">
         
-        {/* Header */}
         <div className="flex justify-between items-center mb-6">
           <h1 className="text-5xl font-bold text-[#776e65]">2048</h1>
           <div className="bg-[#bbada0] p-3 rounded-md text-white min-w-[100px] text-center">
@@ -125,7 +132,6 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Board: Kích thước cố định, không overlays */}
         <div className="bg-[#bbada0] p-3 rounded-lg w-[370px] h-[370px] grid grid-cols-4 grid-rows-4 gap-3 mx-auto">
           {board.map((row, i) =>
             row.map((val, j) => (
@@ -144,7 +150,6 @@ export default function Home() {
           )}
         </div>
 
-        {/* Controls */}
         <div className="mt-8 flex gap-4 justify-center">
           <button
             onClick={() => setIsAI(!isAI)}
